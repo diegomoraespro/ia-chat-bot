@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { readJsonResponse } from "../lib/http-response.mjs";
+import { createSerialQueue } from "../lib/serial-queue.mjs";
 
 const ragSuggestions = [
   ["✦", "Resumir o PDF", "Resuma os principais pontos do PDF que enviei."],
@@ -31,6 +32,16 @@ function CitationList({ citations }) {
   );
 }
 
+function insertReplyAfterQuestion(messages, questionId, reply) {
+  const questionIndex = messages.findIndex((message) => message.id === questionId);
+  if (questionIndex === -1) return [...messages, reply];
+  return [
+    ...messages.slice(0, questionIndex + 1),
+    reply,
+    ...messages.slice(questionIndex + 1)
+  ];
+}
+
 export default function Home() {
   const [documents, setDocuments] = useState(null);
   const [sessionId, setSessionId] = useState("");
@@ -39,12 +50,15 @@ export default function Home() {
   const [uploadStatus, setUploadStatus] = useState("");
   const [uploadError, setUploadError] = useState(false);
   const [theme, setTheme] = useState("light");
-  const [isSending, setIsSending] = useState(false);
+  const [pendingQuestions, setPendingQuestions] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const historyRef = useRef([]);
+  const pendingQuestionsRef = useRef(0);
+  const questionQueueRef = useRef(null);
+  if (!questionQueueRef.current) questionQueueRef.current = createSerialQueue();
   const fileInputRef = useRef(null);
   const questionInputRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -85,7 +99,7 @@ export default function Home() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [messages, isSending]);
+  }, [messages, pendingQuestions]);
 
   useEffect(() => {
     if (!isSidebarOpen) return undefined;
@@ -107,7 +121,7 @@ export default function Home() {
   }
 
   async function clearResearch() {
-    if (!sessionId || isClearing || isUploading || isSending) return;
+    if (!sessionId || isClearing || isUploading || pendingQuestionsRef.current > 0) return;
     setIsClearing(true);
     setUploadError(false);
     try {
@@ -142,6 +156,11 @@ export default function Home() {
     const files = [...fileList];
     if (!files.length) return;
     setIsAttachmentMenuOpen(false);
+    if (pendingQuestionsRef.current > 0) {
+      setUploadStatus("Aguarde a fila de perguntas terminar antes de enviar documentos.");
+      setUploadError(true);
+      return;
+    }
     if (!sessionId) {
       setUploadStatus("Aguarde a preparação da pesquisa e tente novamente.");
       setUploadError(true);
@@ -178,48 +197,65 @@ export default function Home() {
     }
   }
 
-  async function sendQuestion(text = question) {
-    const cleanQuestion = text.trim();
-    if (!cleanQuestion || isSending) return;
-    setIsSidebarOpen(false);
-    setMessages((current) => [...current, { role: "user", text: cleanQuestion }]);
-    setQuestion("");
-    if (questionInputRef.current) questionInputRef.current.style.height = "auto";
-    setIsSending(true);
-
+  async function processQueuedQuestion(queuedQuestion) {
     try {
       const response = await fetch("/api/perguntar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message: cleanQuestion,
+          message: queuedQuestion.text,
           history: historyRef.current,
-          sessionId
+          sessionId: queuedQuestion.sessionId
         })
       });
       const result = await readJsonResponse(response);
       if (!response.ok) throw new Error(result.erro || "Não foi possível responder.");
       const reply = result.reply || result.resposta;
       if (!reply) throw new Error("A IA não retornou uma resposta.");
-      setMessages((current) => [...current, {
+      setMessages((current) => insertReplyAfterQuestion(current, queuedQuestion.id, {
+        id: window.crypto.randomUUID(),
         role: "assistant",
         text: reply,
         citations: result.citations || result.citacoes || []
-      }]);
+      }));
       historyRef.current = [
         ...historyRef.current,
-        { role: "user", content: cleanQuestion },
+        { role: "user", content: queuedQuestion.text },
         { role: "assistant", content: reply }
       ].slice(-8);
     } catch (error) {
-      setMessages((current) => [...current, {
+      setMessages((current) => insertReplyAfterQuestion(current, queuedQuestion.id, {
+        id: window.crypto.randomUUID(),
         role: "assistant",
         text: error.message || "Não consegui conectar à IA. Confirme se o servidor está ativo e tente novamente."
-      }]);
+      }));
     } finally {
-      setIsSending(false);
-      questionInputRef.current?.focus();
+      pendingQuestionsRef.current -= 1;
+      setPendingQuestions(pendingQuestionsRef.current);
+      if (pendingQuestionsRef.current === 0) questionInputRef.current?.focus();
     }
+  }
+
+  function sendQuestion(text = question) {
+    const cleanQuestion = text.trim();
+    if (!cleanQuestion || isUploading || isClearing) return;
+    const queuedQuestion = {
+      id: window.crypto.randomUUID(),
+      text: cleanQuestion,
+      sessionId
+    };
+    setIsSidebarOpen(false);
+    setIsAttachmentMenuOpen(false);
+    setMessages((current) => [...current, {
+      id: queuedQuestion.id,
+      role: "user",
+      text: cleanQuestion
+    }]);
+    setQuestion("");
+    if (questionInputRef.current) questionInputRef.current.style.height = "auto";
+    pendingQuestionsRef.current += 1;
+    setPendingQuestions(pendingQuestionsRef.current);
+    void questionQueueRef.current.enqueue(() => processQueuedQuestion(queuedQuestion));
   }
 
   function handleSubmit(event) {
@@ -265,7 +301,7 @@ export default function Home() {
             <div><p className="eyebrow">HISTÓRICO DE CONVERSA</p><h2>Perguntas</h2></div>
             <div className="document-actions">
               {(documents?.length > 0 || messages.length > 0) && (
-                <button className="clear-session" type="button" onClick={clearResearch} disabled={isClearing || isUploading || isSending}>
+                <button className="clear-session" type="button" onClick={clearResearch} disabled={isClearing || isUploading || pendingQuestions > 0}>
                   {isClearing ? "Limpando…" : "Nova conversa"}
                 </button>
               )}
@@ -357,7 +393,11 @@ export default function Home() {
 
           <div className="messages" aria-live="polite" aria-label="Conversa">
             {messages.map((message, index) => (
-              <article className={`message ${message.role}`} id={`message-${index}`} key={`${message.role}-${index}`}>
+              <article
+                className={`message ${message.role}`}
+                id={`message-${index}`}
+                key={message.id || `${message.role}-${index}`}
+              >
                 {message.role === "assistant" && <span className="avatar" aria-label="Gemma IA">G</span>}
                 <div className="message-content">
                   <div className="message-label">{message.role === "user" ? "Você" : "Gemma IA"}</div>
@@ -367,7 +407,16 @@ export default function Home() {
               </article>
             ))}
           </div>
-          {isSending && <div className="typing-indicator" role="status"><span /><span /><span /><span>Preparando uma resposta…</span></div>}
+          {pendingQuestions > 0 && (
+            <div className="typing-indicator" role="status">
+              <span /><span /><span />
+              <span>
+                {pendingQuestions > 1
+                  ? `Respondendo; ${pendingQuestions - 1} ${pendingQuestions === 2 ? "pergunta" : "perguntas"} na fila…`
+                  : "Preparando uma resposta…"}
+              </span>
+            </div>
+          )}
           <div ref={messagesEndRef} />
         </section>
 
@@ -379,14 +428,14 @@ export default function Home() {
             accept="application/pdf,.pdf"
             multiple
             hidden
-            disabled={isUploading}
+            disabled={isUploading || pendingQuestions > 0}
             onChange={(event) => uploadFiles(event.target.files)}
           />
           <div className="attachment-menu" id="attachment-menu" hidden={!isAttachmentMenuOpen}>
             <button
               className="attachment-option"
               type="button"
-              disabled={!sessionId || isUploading || isClearing}
+              disabled={!sessionId || isUploading || isClearing || pendingQuestions > 0}
               onClick={() => {
                 setIsAttachmentMenuOpen(false);
                 fileInputRef.current?.click();
@@ -407,7 +456,7 @@ export default function Home() {
               aria-label={isAttachmentMenuOpen ? "Fechar opções de anexo" : "Abrir opções de anexo"}
               aria-expanded={isAttachmentMenuOpen}
               aria-controls="attachment-menu"
-              disabled={isUploading || isClearing}
+              disabled={isUploading || isClearing || pendingQuestions > 0}
               onClick={() => setIsAttachmentMenuOpen((isOpen) => !isOpen)}
             >
               <span className="attachment-toggle-mark" aria-hidden="true">+</span>
@@ -431,10 +480,10 @@ export default function Home() {
             <button
               className="send-button"
               type="submit"
-              aria-label="Enviar pergunta"
-              disabled={isSending}
+              aria-label={pendingQuestions > 0 ? "Adicionar pergunta à fila" : "Enviar pergunta"}
+              disabled={!question.trim() || isUploading || isClearing}
             >
-              <span>{isSending ? "Enviando" : "Enviar"}</span><span aria-hidden="true">↗</span>
+              <span>{pendingQuestions > 0 ? "Enfileirar" : "Enviar"}</span><span aria-hidden="true">↗</span>
             </button>
           </form>
           {uploadStatus && (
