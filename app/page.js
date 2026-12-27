@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { readJsonResponse } from "../lib/http-response.mjs";
 
 const ragSuggestions = [
   ["✦", "Resumir o PDF", "Resuma os principais pontos do PDF que enviei."],
@@ -72,7 +73,7 @@ export default function Home() {
     setSessionId(newSessionId);
     fetch(`/api/documentos?sessionId=${encodeURIComponent(newSessionId)}`)
       .then(async (response) => {
-        const result = await response.json();
+        const result = await readJsonResponse(response);
         if (!response.ok) throw new Error(result.erro || "Não foi possível carregar os documentos.");
         setDocuments(result.documentos);
       })
@@ -112,13 +113,13 @@ export default function Home() {
     try {
       const nextSessionId = window.crypto.randomUUID();
       const createResponse = await fetch(`/api/documentos?sessionId=${encodeURIComponent(nextSessionId)}`);
-      const createResult = await createResponse.json();
+      const createResult = await readJsonResponse(createResponse);
       if (!createResponse.ok) throw new Error(createResult.erro || "Não foi possível iniciar uma nova pesquisa.");
 
       const deleteResponse = await fetch(`/api/documentos?sessionId=${encodeURIComponent(sessionId)}`, {
         method: "DELETE"
       });
-      const deleteResult = await deleteResponse.json();
+      const deleteResult = await readJsonResponse(deleteResponse);
       if (!deleteResponse.ok) throw new Error(deleteResult.erro || "Não foi possível encerrar a pesquisa.");
 
       setSessionId(nextSessionId);
@@ -160,7 +161,7 @@ export default function Home() {
     setUploadError(false);
     try {
       const response = await fetch("/api/upload", { method: "POST", body: formData });
-      const result = await response.json();
+      const result = await readJsonResponse(response);
       if (result.documentos) setDocuments(result.documentos);
       if (!response.ok) {
         const details = result.detalhes?.length ? ` ${result.detalhes.join(" ")}` : "";
@@ -196,7 +197,7 @@ export default function Home() {
           sessionId
         })
       });
-      const result = await response.json();
+      const result = await readJsonResponse(response);
       if (!response.ok) throw new Error(result.erro || "Não foi possível responder.");
       const reply = result.reply || result.resposta;
       if (!reply) throw new Error("A IA não retornou uma resposta.");
