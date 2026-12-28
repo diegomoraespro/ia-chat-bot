@@ -291,9 +291,9 @@ export default function Home() {
         aria-label="Histórico e documentos"
         aria-hidden={!isSidebarOpen}
       >
-        <a className="brand" href="/" aria-label="Gemma IA, início">
+        <a className="brand" href="/" aria-label="Gemini IA, início">
           <span className="brand-mark" aria-hidden="true">G</span>
-          <strong>Gemma IA</strong>
+          <strong>Gemini IA</strong>
         </a>
 
         <section className="source-card history-card">
@@ -353,7 +353,7 @@ export default function Home() {
             >
               <span className="hamburger-icon" aria-hidden="true"><span /><span /><span /></span>
             </button>
-            <div className="breadcrumb"><span>Conversa</span><span className="breadcrumb-divider">/</span><strong>Gemma IA</strong></div>
+            <div className="breadcrumb"><span>Conversa</span><span className="breadcrumb-divider">/</span><strong>Gemini IA</strong></div>
           </div>
           <div className="topbar-actions">
             <button
@@ -398,9 +398,9 @@ export default function Home() {
                 id={`message-${index}`}
                 key={message.id || `${message.role}-${index}`}
               >
-                {message.role === "assistant" && <span className="avatar" aria-label="Gemma IA">G</span>}
+                {message.role === "assistant" && <span className="avatar" aria-label="Gemini IA">G</span>}
                 <div className="message-content">
-                  <div className="message-label">{message.role === "user" ? "Você" : "Gemma IA"}</div>
+                  <div className="message-label">{message.role === "user" ? "Você" : "Gemini IA"}</div>
                   <div className="bubble">{message.text}</div>
                   {message.role === "assistant" && <CitationList citations={message.citations} />}
                 </div>

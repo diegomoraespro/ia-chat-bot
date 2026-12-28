@@ -1,7 +1,7 @@
 import "../static/styles.css";
 
 export const metadata = {
-  title: "Gemma IA",
+  title: "Gemini IA",
   description: "Converse com a IA sobre seus documentos PDF."
 };
 
