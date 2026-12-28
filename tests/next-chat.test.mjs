@@ -9,7 +9,7 @@ import {
 } from "../lib/gemini.mjs";
 
 test("chat uses the selected model and embedding model", () => {
-  assert.equal(CHAT_MODEL, "gemini-2.5-flash");
+  assert.equal(CHAT_MODEL, "gemini-3.5-flash-lite");
   assert.equal(EMBEDDING_MODEL, "gemini-embedding-001");
 });
 
@@ -89,7 +89,7 @@ test("general chat sends the requested model and returns its response", async ()
 
   const reply = await generateChatReply("Olá", [], [], ai);
 
-  assert.equal(request.model, "gemini-2.5-flash");
+  assert.equal(request.model, "gemini-3.5-flash-lite");
   assert.match(request.contents.at(-1).parts[0].text, /Converse naturalmente e responda a perguntas gerais/);
   assert.equal(reply, "Oi! Posso ajudar com perguntas gerais.");
 });
